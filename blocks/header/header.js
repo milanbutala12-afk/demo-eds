@@ -53,8 +53,69 @@ function closeOnFocusLost(e) {
  */
 function toggleAllNavSections(sections, expanded = false) {
   if (!sections) return;
-  sections.querySelectorAll('.nav-drop > button').forEach((button) => {
+  sections.querySelectorAll('.nav-drop-toggle').forEach((button) => {
     button.setAttribute('aria-expanded', expanded);
+  });
+}
+
+/**
+ * Closes all nested dropdowns within an item.
+ * @param {Element} item The navigation item
+ */
+function closeNestedNavDrops(item) {
+  item.querySelectorAll('.nav-drop-toggle').forEach((button) => {
+    button.setAttribute('aria-expanded', 'false');
+  });
+}
+
+/**
+ * Adds accessible dropdown toggles to every navigation item with a submenu.
+ * @param {Element} navSections The navigation sections container
+ */
+function decorateNavDropdowns(navSections) {
+  navSections.querySelectorAll('li').forEach((item, index) => {
+    const subList = item.querySelector(':scope > ul');
+    if (!subList) return;
+
+    item.classList.add('nav-drop');
+    const link = item.querySelector(':scope > a');
+    const label = link?.textContent.trim()
+      || [...item.childNodes]
+        .filter((node) => node !== subList)
+        .map((node) => node.textContent)
+        .join('')
+        .trim();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-drop-toggle';
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', `Toggle ${label} submenu`);
+    subList.id = `nav-submenu-${index}`;
+    button.setAttribute('aria-controls', subList.id);
+
+    if (link) {
+      link.after(button);
+    } else {
+      [...item.childNodes].forEach((node) => {
+        if (node !== subList) node.remove();
+      });
+      button.textContent = label;
+      item.insertBefore(button, subList);
+    }
+
+    button.addEventListener('click', () => {
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      item.parentElement
+        .querySelectorAll(':scope > li.nav-drop > .nav-drop-toggle')
+        .forEach((siblingButton) => {
+          if (siblingButton !== button) {
+            siblingButton.setAttribute('aria-expanded', 'false');
+            closeNestedNavDrops(siblingButton.parentElement);
+          }
+        });
+      closeNestedNavDrops(item);
+      button.setAttribute('aria-expanded', String(!expanded));
+    });
   });
 }
 
@@ -71,7 +132,7 @@ function toggleMenu(nav, navSections, forceExpanded = null) {
   // the desktop nav is always expanded, so aria-expanded only applies to the mobile menu
   if (isDesktop.matches) nav.removeAttribute('aria-expanded');
   else nav.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-  toggleAllNavSections(navSections, expanded || isDesktop.matches ? 'false' : 'true');
+  toggleAllNavSections(navSections, 'false');
   button.setAttribute('aria-label', expanded ? 'Open navigation' : 'Close navigation');
 
   // enable menu collapse on escape keypress
@@ -117,27 +178,7 @@ export default async function decorate(block) {
 
   const navSections = nav.querySelector('.nav-sections');
   if (navSections) {
-    navSections.querySelectorAll(':scope .default-content-wrapper > ul > li').forEach((navSection) => {
-      const subList = navSection.querySelector(':scope > ul');
-      if (!subList) return;
-      navSection.classList.add('nav-drop');
-      // wrap the dropdown label in a button so it is announced as expandable
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.setAttribute('aria-expanded', false);
-      [...navSection.childNodes].forEach((node) => {
-        if (node !== subList) button.append(node);
-      });
-      navSection.prepend(button);
-      button.addEventListener('click', () => {
-        const expanded = button.getAttribute('aria-expanded') === 'true';
-        if (isDesktop.matches) {
-          button.focus();
-          toggleAllNavSections(navSections);
-        }
-        button.setAttribute('aria-expanded', !expanded);
-      });
-    });
+    decorateNavDropdowns(navSections);
   }
 
   // hamburger for mobile
